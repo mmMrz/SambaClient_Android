@@ -144,17 +144,60 @@ class SmbService {
     }
   }
 
+  /// Copies handed to external viewers live under the app cache directory.
+  /// Keep them a day so slow players can finish reading, then sweep.
+  static const tempMaxAge = Duration(hours: 24);
+
+  Future<io.Directory> _openTempDir() async {
+    final base = await getTemporaryDirectory();
+    final dir = io.Directory(p.join(base.path, 'opened'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  /// Deletes opened-file copies older than [maxAge]. Only touches the app's
+  /// cache folder, never the user's explicit Downloads directory.
+  Future<void> cleanTempCache({Duration maxAge = tempMaxAge}) async {
+    try {
+      final dir = await _openTempDir();
+      final cutoff = DateTime.now().subtract(maxAge);
+      await for (final item in dir.list(followLinks: false)) {
+        if (item is! io.File) continue;
+        try {
+          final stat = await item.stat();
+          if (stat.modified.isBefore(cutoff)) await item.delete();
+        } catch (_) {
+          // A viewer may still hold this file; leave it for the next sweep.
+        }
+      }
+    } catch (_) {
+      // Cache cleanup is best-effort and must never block the app.
+    }
+  }
+
   /// Download into the app's temporary directory for preview/opening.
   Future<String> downloadToTemp(
     String remotePath, {
     void Function(int received, int total)? onProgress,
     smb2.Smb2CancelToken? cancelToken,
   }) async {
-    final dir = await getTemporaryDirectory();
+    final dir = await _openTempDir();
+    // Bound the cache even when the app stays installed for a long time.
+    await cleanTempCache();
     final stamp = DateTime.now().microsecondsSinceEpoch;
     final fileName = sanitizeName(baseNameOf(remotePath));
     final dest = p.join(dir.path, '${stamp}_$fileName');
-    await downloadTo(remotePath, dest, onProgress: onProgress, cancelToken: cancelToken);
+    try {
+      await downloadTo(remotePath, dest,
+          onProgress: onProgress, cancelToken: cancelToken);
+    } catch (_) {
+      // Cancel/failure must not leave a half file behind.
+      try {
+        final partial = io.File(dest);
+        if (await partial.exists()) await partial.delete();
+      } catch (_) {}
+      rethrow;
+    }
     return dest;
   }
 

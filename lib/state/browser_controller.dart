@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -104,6 +105,9 @@ class BrowserController extends ChangeNotifier {
 
   Future<void> init() async {
     saved = await _store.load();
+    // Sweep stale copies of files handed to external viewers; leftovers from a
+    // crash or force-stop are reclaimed here on the next launch.
+    unawaited(_service.cleanTempCache());
     _notify();
   }
 
