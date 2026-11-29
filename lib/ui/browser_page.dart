@@ -489,7 +489,7 @@ class _BrowserPageState extends State<BrowserPage> {
                 maxCrossAxisExtent: 220,
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                childAspectRatio: 1.12,
+                childAspectRatio: 0.92,
               ),
               itemCount: entries.length,
               itemBuilder: (context, index) {

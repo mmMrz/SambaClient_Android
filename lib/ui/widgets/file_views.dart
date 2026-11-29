@@ -159,15 +159,15 @@ class FileGridTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: selected
                 ? AppColors.amber.withValues(alpha: 0.08)
                 : AppColors.surface.withValues(alpha: 0.72),
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: selected
                   ? AppColors.amber.withValues(alpha: 0.35)
@@ -175,60 +175,63 @@ class FileGridTile extends StatelessWidget {
             ),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  _EntryGlyph(
-                    kind: kind,
-                    tint: tint,
-                    size: 42,
-                    radius: 12,
-                    thumbnail: thumbnail,
-                  ),
-                  const Spacer(),
-                  if (selectionMode)
-                    Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      size: 19,
-                      color: selected ? AppColors.amber : AppColors.muted,
-                    )
-                  else
-                    InkResponse(
-                      onTap: onMore,
-                      radius: 18,
-                      child: const Padding(
-                        padding: EdgeInsets.all(2),
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _GridPreview(
+                      kind: kind,
+                      tint: tint,
+                      thumbnail: thumbnail,
+                    ),
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: _OverlayChip(
+                        onTap: selectionMode ? null : onMore,
                         child: Icon(
-                          Icons.more_horiz_rounded,
-                          size: 19,
-                          color: AppColors.muted,
+                          selectionMode
+                              ? (selected
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked_rounded)
+                              : Icons.more_horiz_rounded,
+                          size: 17,
+                          color: selectionMode && selected
+                              ? AppColors.amber
+                              : AppColors.textSoft,
                         ),
                       ),
                     ),
-                ],
-              ),
-              const Spacer(),
-              Text(
-                entry.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.3,
-                  fontWeight:
-                      entry.isDirectory ? FontWeight.w600 : FontWeight.w500,
-                  color: AppColors.text,
+                  ],
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                entry.isDirectory
-                    ? '文件夹'
-                    : formatBytes(entry.size),
-                style: AppText.mono.copyWith(fontSize: 10.5),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(11, 8, 11, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.25,
+                        fontWeight: entry.isDirectory
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      entry.isDirectory ? '文件夹' : formatBytes(entry.size),
+                      style: AppText.mono.copyWith(fontSize: 10),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -276,6 +279,79 @@ class _EntryGlyph extends StatelessWidget {
         cacheWidth: (size * 3).round(),
         filterQuality: FilterQuality.low,
         errorBuilder: (_, __, ___) => fallback,
+      ),
+    );
+  }
+}
+
+/// Full-bleed preview for a grid card: the image itself when loaded, otherwise
+/// a tinted panel with a large centred glyph.
+class _GridPreview extends StatelessWidget {
+  const _GridPreview({
+    required this.kind,
+    required this.tint,
+    required this.thumbnail,
+  });
+
+  final FileKind kind;
+  final Color tint;
+  final Uint8List? thumbnail;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            tint.withValues(alpha: 0.18),
+            tint.withValues(alpha: 0.04),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            color: tint.withValues(alpha: 0.10),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(iconFor(kind), size: 30, color: tint),
+        ),
+      ),
+    );
+    final bytes = thumbnail;
+    if (bytes == null) return placeholder;
+    return Image.memory(
+      bytes,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      cacheWidth: 480,
+      filterQuality: FilterQuality.low,
+      errorBuilder: (_, __, ___) => placeholder,
+    );
+  }
+}
+
+/// Small translucent circular control floating over a grid preview.
+class _OverlayChip extends StatelessWidget {
+  const _OverlayChip({required this.child, this.onTap});
+
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF04060A).withValues(alpha: 0.58),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Padding(padding: const EdgeInsets.all(5), child: child),
       ),
     );
   }
