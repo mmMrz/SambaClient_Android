@@ -58,14 +58,42 @@ class _BrowserPageState extends State<BrowserPage> {
     super.dispose();
   }
 
-  bool get _blockPop => c.canGoUp || c.selectionMode;
-
   Future<void> _handleBack() async {
     if (c.selectionMode) {
       c.clearSelection();
       return;
     }
-    if (c.canGoUp) await c.goUp();
+    if (c.canGoUp) {
+      await c.goUp();
+      return;
+    }
+    await _confirmExit();
+  }
+
+  /// At the share root a back gesture asks before closing the app. The dialog
+  /// is a normal route, so another back press just dismisses it and the next
+  /// one asks again.
+  Future<void> _confirmExit() async {
+    if (!mounted) return;
+    final exit = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('退出应用？'),
+        content: const Text('已经回到共享根目录，确认后将关闭应用。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('留在应用'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('退出'),
+          ),
+        ],
+      ),
+    );
+    if (exit != true) return;
+    await SystemNavigator.pop();
   }
 
   @override
@@ -78,7 +106,8 @@ class _BrowserPageState extends State<BrowserPage> {
         systemNavigationBarIconBrightness: Brightness.light,
       ),
       child: PopScope(
-        canPop: !_blockPop,
+        // Always intercept: going up one level, or confirming exit at root.
+        canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
           _handleBack();
