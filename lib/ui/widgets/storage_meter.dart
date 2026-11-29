@@ -7,10 +7,9 @@ import 'common.dart';
 
 /// Share capacity strip: used/free bytes and a slim usage bar.
 class StorageMeter extends StatelessWidget {
-  const StorageMeter({super.key, required this.usage, this.compact = false});
+  const StorageMeter({super.key, required this.usage});
 
   final SmbDiskUsage usage;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -24,16 +23,30 @@ class StorageMeter extends StatelessWidget {
         Row(
           children: [
             const Eyebrow('STORAGE', color: AppColors.muted),
-            const Spacer(),
-            Text(
-              '${formatBytes(usage.usedBytes)} / ${formatBytes(usage.totalBytes)}',
-              style: AppText.monoStrong.copyWith(
-                color: hot ? AppColors.danger : AppColors.textSoft,
+            const SizedBox(width: 12),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '已用 ${formatBytes(usage.usedBytes)} · 剩余 ${formatBytes(usage.freeBytes)}',
+                      style: AppText.mono,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '${(ratio * 100).toStringAsFixed(1)}%',
+                      style: AppText.mono.copyWith(color: accent),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
         ),
-        SizedBox(height: compact ? 6 : 8),
+        const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
           child: SizedBox(
@@ -58,27 +71,6 @@ class StorageMeter extends StatelessWidget {
             ),
           ),
         ),
-        if (!compact) ...[
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Text(
-                '已用 ${formatBytes(usage.usedBytes)}',
-                style: AppText.mono,
-              ),
-              const SizedBox(width: 14),
-              Text(
-                '剩余 ${formatBytes(usage.freeBytes)}',
-                style: AppText.mono,
-              ),
-              const Spacer(),
-              Text(
-                '${(ratio * 100).toStringAsFixed(1)}%',
-                style: AppText.mono.copyWith(color: accent),
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
