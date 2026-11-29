@@ -487,15 +487,37 @@ class _BrowserPageState extends State<BrowserPage> {
       c.openFolder(entry);
       return;
     }
-    final kind = fileKindOf(entry.name, isDirectory: false);
-    if (canPreview(kind)) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PreviewPage(controller: c, entry: entry),
-        ),
-      );
+    if (canPreviewInline(entry.name)) {
+      _previewEntry(entry);
     } else {
       _showEntrySheet(entry);
+    }
+  }
+
+  /// Images open as a swipeable gallery of every image in the current folder.
+  void _previewEntry(SmbEntry entry) {
+    final gallery = isInlineImage(entry.name)
+        ? c.visibleEntries.where((item) => isInlineImage(item.name)).toList()
+        : <SmbEntry>[entry];
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PreviewPage(
+          controller: c,
+          entry: entry,
+          gallery: gallery,
+        ),
+      ),
+    );
+  }
+
+  /// Hand the file to the system's default viewer. The sheet must close first
+  /// and must not reopen itself, or the sheet/dismiss loop becomes endless.
+  Future<void> _openWithOther(SmbEntry entry) async {
+    HapticFeedback.selectionClick();
+    final path = await c.openEntry(entry);
+    if (!mounted) return;
+    if (path == null && c.error != null) {
+      showAppSnack(context, c.error!, error: true);
     }
   }
 
@@ -575,17 +597,23 @@ class _BrowserPageState extends State<BrowserPage> {
                 _SheetAction(
                   icon: entry.isDirectory
                       ? Icons.folder_open_rounded
-                      : canPreview(kind)
+                      : canPreviewInline(entry.name)
                           ? Icons.visibility_outlined
                           : Icons.open_in_new_rounded,
                   label: entry.isDirectory
                       ? '打开文件夹'
-                      : canPreview(kind)
+                      : canPreviewInline(entry.name)
                           ? '预览'
                           : '用其他应用打开',
                   onTap: () {
                     Navigator.pop(sheetContext);
-                    _tapEntry(entry);
+                    if (entry.isDirectory) {
+                      c.openFolder(entry);
+                    } else if (canPreviewInline(entry.name)) {
+                      _previewEntry(entry);
+                    } else {
+                      _openWithOther(entry);
+                    }
                   },
                 ),
                 _SheetAction(

@@ -7,8 +7,7 @@ enum FileKind { folder, image, video, audio, archive, document, code, other }
 /// Extension buckets drive the icon, tint and "quick preview" decision.
 FileKind fileKindOf(String name, {required bool isDirectory}) {
   if (isDirectory) return FileKind.folder;
-  final dot = name.lastIndexOf('.');
-  final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+  final ext = extensionOf(name);
   const groups = <FileKind, Set<String>>{
     FileKind.image: {
       'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif',
@@ -68,12 +67,32 @@ String labelFor(FileKind kind) => switch (kind) {
       FileKind.other => '文件',
     };
 
-/// Text files can be previewed inline; images are decoded too. Big files fall
-/// back to downloading because decoding them on the phone would be wasteful.
-bool canPreview(FileKind kind) =>
-    kind == FileKind.image || kind == FileKind.document || kind == FileKind.code;
+/// Raster formats Flutter's own codec decodes on Android. HEIC/AVIF need extra
+/// plugins, so those fall through to the system viewer instead.
+const inlineImageExtensions = <String>{
+  'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp',
+};
 
-bool isLikelyText(String name) {
-  final kind = fileKindOf(name, isDirectory: false);
-  return kind == FileKind.document || kind == FileKind.code;
+/// Plain-text formats small enough to render inline.
+const inlineTextExtensions = <String>{
+  'txt', 'md', 'markdown', 'log', 'csv', 'tsv',
+  'json', 'xml', 'yaml', 'yml', 'ini', 'conf', 'properties', 'toml',
+  'html', 'htm', 'css', 'js', 'ts', 'dart', 'py', 'java', 'kt', 'c', 'h',
+  'cpp', 'go', 'rs', 'sh', 'ps1', 'bat', 'cmd', 'sql', 'gitignore',
+};
+
+String extensionOf(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+}
+
+bool isInlineImage(String name) =>
+    inlineImageExtensions.contains(extensionOf(name));
+
+/// Only common images and plain text preview in-app. PDFs, Office documents
+/// and archives are handed to the system's default app instead.
+bool canPreviewInline(String name) {
+  final ext = extensionOf(name);
+  return inlineImageExtensions.contains(ext) ||
+      inlineTextExtensions.contains(ext);
 }

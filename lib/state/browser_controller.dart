@@ -517,16 +517,21 @@ class BrowserController extends ChangeNotifier {
   }
 
   Future<PreviewPayload> loadPreview(SmbEntry entry) async {
-    final kind = fileKindOf(entry.name, isDirectory: false);
     final size = entry.size ?? 0;
-    if (kind == FileKind.image && size > 30 * 1024 * 1024) {
-      throw SmbFailure('图片大于 30 MB，请先下载后再查看。');
+    if (isInlineImage(entry.name)) {
+      if (size > 30 * 1024 * 1024) {
+        throw SmbFailure('图片大于 30 MB，请先下载后再查看。');
+      }
+      final bytes = await _service.readBytes(entry.path);
+      return PreviewPayload.image(bytes);
     }
-    if (kind != FileKind.image && size > 2 * 1024 * 1024) {
+    if (!canPreviewInline(entry.name)) {
+      throw SmbFailure('该格式不支持内置预览，请用其他应用打开。');
+    }
+    if (size > 2 * 1024 * 1024) {
       throw SmbFailure('文本大于 2 MB，请先下载后再查看。');
     }
     final bytes = await _service.readBytes(entry.path);
-    if (kind == FileKind.image) return PreviewPayload.image(bytes);
     return PreviewPayload.text(
       utf8.decode(bytes, allowMalformed: true),
     );
