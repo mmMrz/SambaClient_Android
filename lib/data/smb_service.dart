@@ -161,17 +161,29 @@ class SmbService {
     try {
       final dir = await _openTempDir();
       final cutoff = DateTime.now().subtract(maxAge);
-      await for (final item in dir.list(followLinks: false)) {
-        if (item is! io.File) continue;
-        try {
-          final stat = await item.stat();
-          if (stat.modified.isBefore(cutoff)) await item.delete();
-        } catch (_) {
-          // A viewer may still hold this file; leave it for the next sweep.
-        }
-      }
+      await _sweep(dir, cutoff);
+      // Earlier builds dropped copies straight into the cache root.
+      await _sweep(await getTemporaryDirectory(), cutoff, legacyOnly: true);
     } catch (_) {
       // Cache cleanup is best-effort and must never block the app.
+    }
+  }
+
+  Future<void> _sweep(
+    io.Directory dir,
+    DateTime cutoff, {
+    bool legacyOnly = false,
+  }) async {
+    final legacy = RegExp(r'^\d{16}_');
+    await for (final item in dir.list(followLinks: false)) {
+      if (item is! io.File) continue;
+      if (legacyOnly && !legacy.hasMatch(p.basename(item.path))) continue;
+      try {
+        final stat = await item.stat();
+        if (stat.modified.isBefore(cutoff)) await item.delete();
+      } catch (_) {
+        // A viewer may still hold this file; leave it for the next sweep.
+      }
     }
   }
 
