@@ -68,6 +68,18 @@ class BrowserController extends ChangeNotifier {
   smb2.Smb2CancelToken? _cancelToken;
   bool _disposed = false;
 
+  // Thumbnails are read over SMB and kept in memory only: share content must
+  // never leak into the on-disk cache.
+  static const _thumbBudget = 32 * 1024 * 1024;
+  static const _thumbMaxSource = 20 * 1024 * 1024;
+  static const _thumbConcurrency = 3;
+  final Map<String, Uint8List> _thumbs = <String, Uint8List>{};
+  final Set<String> _thumbQueued = <String>{};
+  final Set<String> _thumbFailed = <String>{};
+  final List<SmbEntry> _thumbQueue = <SmbEntry>[];
+  int _thumbActive = 0;
+  int _thumbBytes = 0;
+
   bool get isConnected => host.isNotEmpty && !disconnected;
 
   bool get canGoUp => currentPath.isNotEmpty;
@@ -541,6 +553,78 @@ class BrowserController extends ChangeNotifier {
     );
   }
 
+  /// Cached thumbnail bytes for [entry], if they have already been read.
+  Uint8List? thumbnailFor(SmbEntry entry) {
+    final bytes = _thumbs[entry.path];
+    if (bytes == null) return null;
+    // Re-insert to keep the LRU order fresh.
+    _thumbs.remove(entry.path);
+    _thumbs[entry.path] = bytes;
+    return bytes;
+  }
+
+  /// Lazily fetch a thumbnail. Called from list/grid builders, so only rows
+  /// that are actually on screen are read.
+  void ensureThumbnail(SmbEntry entry) {
+    if (!isInlineImage(entry.name)) return;
+    final size = entry.size;
+    if (size != null && size > _thumbMaxSource) return;
+    if (_thumbs.containsKey(entry.path) ||
+        _thumbQueued.contains(entry.path) ||
+        _thumbFailed.contains(entry.path)) {
+      return;
+    }
+    _thumbQueued.add(entry.path);
+    _thumbQueue.add(entry);
+    _pumpThumbnails();
+  }
+
+  void _pumpThumbnails() {
+    while (_thumbActive < _thumbConcurrency && _thumbQueue.isNotEmpty) {
+      final entry = _thumbQueue.removeAt(0);
+      _thumbActive++;
+      unawaited(_readThumbnail(entry));
+    }
+  }
+
+  Future<void> _readThumbnail(SmbEntry entry) async {
+    var loaded = false;
+    try {
+      final bytes = await _service.readBytes(entry.path);
+      if (bytes.isNotEmpty && !_disposed) {
+        _thumbs[entry.path] = bytes;
+        _thumbBytes += bytes.length;
+        _evictThumbnails();
+        loaded = true;
+      }
+    } catch (_) {
+      // A thumbnail is decoration; failures stay silent and show the icon.
+      loaded = false;
+    } finally {
+      if (!loaded) _thumbFailed.add(entry.path);
+      _thumbActive--;
+      _thumbQueued.remove(entry.path);
+      _notify();
+      _pumpThumbnails();
+    }
+  }
+
+  void _evictThumbnails() {
+    while (_thumbBytes > _thumbBudget && _thumbs.isNotEmpty) {
+      final oldest = _thumbs.keys.first;
+      final removed = _thumbs.remove(oldest);
+      if (removed != null) _thumbBytes -= removed.length;
+    }
+  }
+
+  void _clearThumbnails() {
+    _thumbs.clear();
+    _thumbQueue.clear();
+    _thumbQueued.clear();
+    _thumbFailed.clear();
+    _thumbBytes = 0;
+  }
+
   Future<void> disconnect() async {
     suppressAutoConnect = true;
     await _service.disconnect();
@@ -551,6 +635,7 @@ class BrowserController extends ChangeNotifier {
     _entries = const [];
     diskUsage = null;
     currentPath = '';
+    _clearThumbnails();
     clearSelection();
     _notify();
   }
@@ -569,6 +654,7 @@ class BrowserController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancelToken?.cancel();
+    _clearThumbnails();
     _service.disconnect();
     super.dispose();
   }

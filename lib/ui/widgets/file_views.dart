@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
@@ -15,6 +17,7 @@ class FileRow extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onMore,
+    this.thumbnail,
   });
 
   final SmbEntry entry;
@@ -23,6 +26,9 @@ class FileRow extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final VoidCallback onMore;
+
+  /// Decoded image bytes for a live preview; null shows the file-type icon.
+  final Uint8List? thumbnail;
 
   @override
   Widget build(BuildContext context) {
@@ -53,11 +59,12 @@ class FileRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                IconBadge(
-                  icon: iconFor(kind),
-                  color: tint,
+                _EntryGlyph(
+                  kind: kind,
+                  tint: tint,
                   size: 44,
                   radius: 13,
+                  thumbnail: thumbnail,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -130,6 +137,7 @@ class FileGridTile extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onMore,
+    this.thumbnail,
   });
 
   final SmbEntry entry;
@@ -138,6 +146,9 @@ class FileGridTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final VoidCallback onMore;
+
+  /// Decoded image bytes for a live preview; null shows the file-type icon.
+  final Uint8List? thumbnail;
 
   @override
   Widget build(BuildContext context) {
@@ -168,11 +179,12 @@ class FileGridTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  IconBadge(
-                    icon: iconFor(kind),
-                    color: tint,
+                  _EntryGlyph(
+                    kind: kind,
+                    tint: tint,
                     size: 42,
                     radius: 12,
+                    thumbnail: thumbnail,
                   ),
                   const Spacer(),
                   if (selectionMode)
@@ -221,6 +233,49 @@ class FileGridTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Shows a real image preview when bytes are available, otherwise the
+/// file-type icon badge.
+class _EntryGlyph extends StatelessWidget {
+  const _EntryGlyph({
+    required this.kind,
+    required this.tint,
+    required this.size,
+    required this.radius,
+    required this.thumbnail,
+  });
+
+  final FileKind kind;
+  final Color tint;
+  final double size;
+  final double radius;
+  final Uint8List? thumbnail;
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = thumbnail;
+    final fallback = IconBadge(
+      icon: iconFor(kind),
+      color: tint,
+      size: size,
+      radius: radius,
+    );
+    if (bytes == null) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Image.memory(
+        bytes,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        cacheWidth: (size * 3).round(),
+        filterQuality: FilterQuality.low,
+        errorBuilder: (_, __, ___) => fallback,
       ),
     );
   }

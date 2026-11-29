@@ -469,8 +469,10 @@ class _BrowserPageState extends State<BrowserPage> {
               ),
               itemBuilder: (context, index) {
                 final entry = entries[index];
+                c.ensureThumbnail(entry);
                 return FileRow(
                   entry: entry,
+                  thumbnail: c.thumbnailFor(entry),
                   selected: c.selectedPaths.contains(entry.path),
                   selectionMode: c.selectionMode,
                   onTap: () => _tapEntry(entry),
@@ -492,8 +494,10 @@ class _BrowserPageState extends State<BrowserPage> {
               itemCount: entries.length,
               itemBuilder: (context, index) {
                 final entry = entries[index];
+                c.ensureThumbnail(entry);
                 return FileGridTile(
                   entry: entry,
+                  thumbnail: c.thumbnailFor(entry),
                   selected: c.selectedPaths.contains(entry.path),
                   selectionMode: c.selectionMode,
                   onTap: () => _tapEntry(entry),
