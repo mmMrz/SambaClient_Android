@@ -150,13 +150,20 @@ class BrowserController extends ChangeNotifier {
       _notify();
 
       if (remember) {
-        saved = await _store.upsert(SavedConnection(
-          host: cleanHost,
-          share: cleanShare,
-          username: username.trim(),
-          password: password,
-          lastUsedAt: DateTime.now(),
-        ));
+        // Persisting the shortcut is a convenience, not part of the session. A
+        // keystore/storage failure must never turn a working connection into an
+        // error screen the user cannot get past.
+        try {
+          saved = await _store.upsert(SavedConnection(
+            host: cleanHost,
+            share: cleanShare,
+            username: username.trim(),
+            password: password,
+            lastUsedAt: DateTime.now(),
+          ));
+        } catch (_) {
+          // Non-fatal: keep the live connection.
+        }
       }
       await refresh(showSpinner: true);
       return true;

@@ -16,9 +16,9 @@ class ConnectionStore {
   Future<List<SavedConnection>> load() async {
     try {
       final raw = await _storage.read(key: _key);
-      if (raw == null || raw.isEmpty) return const [];
+      if (raw == null || raw.isEmpty) return <SavedConnection>[];
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
+      if (decoded is! List) return <SavedConnection>[];
       final items = decoded
           .map(SavedConnection.fromJson)
           .whereType<SavedConnection>()
@@ -27,12 +27,14 @@ class ConnectionStore {
       return items;
     } catch (_) {
       // A corrupted or unreadable keystore entry must not block the app.
-      return const [];
+      return <SavedConnection>[];
     }
   }
 
   Future<List<SavedConnection>> upsert(SavedConnection connection) async {
-    final items = await load();
+    // Copy before mutating: load() may hand back a fixed-length or unmodifiable
+    // list, and callers must never be able to corrupt the stored collection.
+    final items = <SavedConnection>[...await load()];
     items.removeWhere(
       (item) => item.host == connection.host && item.share == connection.share,
     );
@@ -42,7 +44,7 @@ class ConnectionStore {
   }
 
   Future<List<SavedConnection>> remove(SavedConnection connection) async {
-    final items = await load();
+    final items = <SavedConnection>[...await load()];
     items.removeWhere(
       (item) => item.host == connection.host && item.share == connection.share,
     );
