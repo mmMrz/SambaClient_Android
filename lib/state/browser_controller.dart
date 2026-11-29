@@ -335,6 +335,7 @@ class BrowserController extends ChangeNotifier {
   Future<bool> rename(SmbEntry entry, String newName) async {
     try {
       await _service.rename(entry.path, newName);
+      _forgetThumbnail(entry.path);
       await refresh();
       return true;
     } catch (e) {
@@ -348,6 +349,7 @@ class BrowserController extends ChangeNotifier {
     try {
       for (final entry in entries) {
         await _service.delete(entry.path, isDirectory: entry.isDirectory);
+        _forgetThumbnail(entry.path);
       }
       clearSelection();
       await refresh();
@@ -404,6 +406,9 @@ class BrowserController extends ChangeNotifier {
           },
         );
         completed += file.size;
+        _forgetThumbnail(
+          currentPath.isEmpty ? file.name : '$currentPath/${file.name}',
+        );
         _setTransfer(TransferProgress(
           label: '上传 ${i + 1}/${local.length} · ${file.name}',
           received: completed,
@@ -538,7 +543,12 @@ class BrowserController extends ChangeNotifier {
       if (size > 30 * 1024 * 1024) {
         throw SmbFailure('图片大于 30 MB，请先下载后再查看。');
       }
+      // Reuse the bytes the list/grid already fetched for its thumbnail:
+      // thumbnails keep the original file, so this avoids a second download.
+      final cached = thumbnailFor(entry);
+      if (cached != null) return PreviewPayload.image(cached);
       final bytes = await _service.readBytes(entry.path);
+      if (!_disposed) _rememberThumbnail(entry.path, bytes);
       return PreviewPayload.image(bytes);
     }
     if (!canPreviewInline(entry.name)) {
@@ -592,9 +602,7 @@ class BrowserController extends ChangeNotifier {
     try {
       final bytes = await _service.readBytes(entry.path);
       if (bytes.isNotEmpty && !_disposed) {
-        _thumbs[entry.path] = bytes;
-        _thumbBytes += bytes.length;
-        _evictThumbnails();
+        _rememberThumbnail(entry.path, bytes);
         loaded = true;
       }
     } catch (_) {
@@ -615,6 +623,30 @@ class BrowserController extends ChangeNotifier {
       final removed = _thumbs.remove(oldest);
       if (removed != null) _thumbBytes -= removed.length;
     }
+  }
+
+  void _rememberThumbnail(String path, Uint8List bytes) {
+    if (bytes.length > _thumbMaxSource) return;
+    final previous = _thumbs.remove(path);
+    if (previous != null) _thumbBytes -= previous.length;
+    _thumbs[path] = bytes;
+    _thumbBytes += bytes.length;
+    _evictThumbnails();
+  }
+
+  /// Drop derived data for a path that was overwritten, renamed or removed,
+  /// and for every thumbnail below it when it was a folder.
+  void _forgetThumbnail(String path) {
+    final prefix = '$path/';
+    final stale = _thumbs.keys
+        .where((key) => key == path || key.startsWith(prefix))
+        .toList();
+    for (final key in stale) {
+      final removed = _thumbs.remove(key);
+      if (removed != null) _thumbBytes -= removed.length;
+      _thumbFailed.remove(key);
+    }
+    _thumbFailed.remove(path);
   }
 
   void _clearThumbnails() {
