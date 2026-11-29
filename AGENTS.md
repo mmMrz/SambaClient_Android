@@ -1,166 +1,172 @@
-# AGENTS.md — Android 项目 AI 协作规范
+# AGENTS.md — Samba Client for Android
 
-> 任何 AI 或新协作者在修改代码、文档、构建配置之前，**先完整阅读本文件**，再阅读 [README.md](README.md) 和对应源码。本文件描述当前真实状态与硬性约束，优先级高于通用习惯。
->
-> 本项目与 Windows 版 `SambaClient` 是**两个独立仓库**。不要从 Windows 项目复制 Windows 专属实现（FFI、ShellExecute、WNet 等），也不要把两个项目的代码合并。
+> 写给 AI 编程助手的项目规范。**动手前先读完**，再读 [README.md](README.md) 与 [DESIGN.md](DESIGN.md)。
+> 文档与代码冲突时，以代码为准，并在同一次提交中修正文档。
+> 本项目与 Windows 版 `SambaClient` 是两个独立仓库，**不共享代码**。
 
-## 1. 项目定位
+## 0. 一句话
 
-面向 Android 的轻量 Samba（SMB2/3）文件浏览器。应用自己建立 TCP 445 会话，不经过云端、不映射网络驱动器。
+Android 专用的 Flutter SMB2/3 文件浏览器。应用通过 TCP 445 自行建立 SMB 会话直连 NAS，不经过云端、不映射网络驱动器。
 
-产品判断标准，按优先级：
+产品判断优先级：**连得上、传得动 > 单手好用 > 轻量 > 好看但不花哨**。
 
-1. **能连上、传得动**：连接、浏览、上传、下载链路稳定，错误提示是中文人话。
-2. **单手好用**：主操作在拇指可达区域，层级浅，常用功能一眼可见。
-3. **轻量**：依赖少、包体小、启动快；不为演示效果堆功能。
-4. **好看但不花哨**：保持现有「墨蓝 + 琥珀」视觉语言，不引入第二套设计系统。
+## 1. 技术栈（版本必须一致）
 
-## 2. 当前功能边界（改动不得破坏）
+- 平台：Android 7.0（API 24）及以上，仅手机 / 平板
+- 框架：Flutter 3.50.1（stable）/ Dart 3.14
+- 包管理：`flutter pub`（禁止 npm / yarn / pnpm 命令）
+- SMB：`dart_smb2` 0.5.0（libsmb2，SMB 2.0–3.1，自带 Android `.so`）
+- 状态：Flutter 原生 `ChangeNotifier`，**不引入** Riverpod / Bloc / GetX / Provider
+- 凭据：`flutter_secure_storage`（Android Keystore）
+- 文件：`file_picker` / `open_filex` / `path_provider` / `path`
+- 测试：`flutter_test`
+- CI：GitHub Actions，`ubuntu-latest` + JDK 17 + Flutter 3.50.1
 
-已实现并视为稳定：
+## 2. 目录结构
 
-- SMB2/3 连接，支持匿名与账号密码；连接记录存 Android Keystore。
-- 启动时自动连接最近一次成功使用的共享；用户主动「断开连接」后返回连接页**不会**立刻重连（`suppressAutoConnect`）。
-- 最近连接列表：点击直接连接、删除记录。
-- 目录浏览：面包屑任意层级跳转、返回上级、下拉刷新。
-- 当前目录搜索、名称/时间/大小排序（目录恒在前）、列表/网格切换。
-- NAS 容量：`statvfs` 查询已用/剩余；服务器不支持时自动隐藏，不影响浏览。
-- 文件操作：图片/文本应用内预览、其他类型交给系统应用、下载到本机、重命名、删除（二次确认）。
-- 上传多文件；下载单文件、多选或整目录（递归）。
-- 长按多选、全选、批量下载/删除；传输进度与取消。
-- 错误、空目录、搜索无结果、加载骨架等完整状态。
+```text
+lib/
+├── main.dart                  # 入口：读凭据、系统栏、启动
+├── app.dart                   # MaterialApp 与主题装配
+├── theme/app_theme.dart       # 颜色、字体、组件主题（设计 token 唯一来源）
+├── data/
+│   ├── models.dart            # SmbEntry / SmbDiskUsage / SavedConnection / TransferProgress
+│   ├── smb_service.dart       # Smb2Pool 封装、错误转译、下载路径
+│   └── connection_store.dart  # Keystore 中的连接记录
+├── state/browser_controller.dart  # 会话、目录、排序、多选、传输、自动连接
+├── ui/
+│   ├── connect_page.dart      # 连接页、最近连接、自动恢复
+│   ├── browser_page.dart      # 浏览、面包屑、操作面板、弹窗
+│   ├── preview_page.dart      # 图片 / 文本预览
+│   └── widgets/               # 背景、插画、列表行、容量条、通用组件
+└── util/                      # 格式化、路径工具、文件类型
+tool/preview_main.dart         # 无 NAS 的设计预览入口（模拟数据）
+test/widget_test.dart          # 格式化与文件行渲染测试
+docs/screenshots/              # README 用截图（模拟数据）
+.github/workflows/android-release.yml
+```
 
-规划中但**尚未实现**的能力，不得在文档或回复里描述成已有功能：
+- Never 手改 `build/`、`.dart_tool/`、`android/.gradle/`、`android/app/src/main/res/mipmap-*`。
+- 图标由 `flutter_launcher_icons` 从 `assets/app_icon/icon.png` 生成，改图后运行 `dart run flutter_launcher_icons`。
 
-- 系统「另存为」/ MediaStore 导出
-- 视频内嵌播放
-- 缩略图、断点续传、后台传输
-- iOS / 桌面端
-
-## 3. 架构与代码地图
-
-单向依赖：`ui → state/browser_controller → data/* → util/*`。`data`、`util` 不得反向引用 UI。
-
-| 路径 | 职责 | 关键类型 |
-| --- | --- | --- |
-| `lib/main.dart` | 读凭据后启动、系统栏、edge-to-edge | `main()` |
-| `lib/app.dart` | `MaterialApp`、主题装配 | `SambaClientApp` |
-| `lib/theme/app_theme.dart` | 颜色、字体、组件主题 | `AppColors`、`AppText`、`buildAppTheme()` |
-| `lib/data/models.dart` | 领域模型 | `SmbEntry`、`SmbDiskUsage`、`SavedConnection`、`TransferProgress` |
-| `lib/data/smb_service.dart` | 单个 `Smb2Pool` 封装、错误转译、下载路径 | `SmbService`、`SmbFailure` |
-| `lib/data/connection_store.dart` | Keystore 中的连接记录 | `ConnectionStore` |
-| `lib/state/browser_controller.dart` | 会话、目录、排序、多选、传输、自动连接 | `BrowserController` |
-| `lib/ui/connect_page.dart` | 连接页、最近连接、自动恢复 | `ConnectPage` |
-| `lib/ui/browser_page.dart` | 文件浏览、面包屑、操作面板、弹窗 | `BrowserPage` |
-| `lib/ui/preview_page.dart` | 图片 / 文本预览 | `PreviewPage` |
-| `lib/ui/widgets/*` | 背景、插画、列表行、容量条、通用组件 | — |
-| `lib/util/format.dart` | 大小/日期格式化、共享路径工具 | `formatBytes`、`joinRemote`、`parentOf` |
-| `lib/util/file_kind.dart` | 扩展名分组、图标与颜色 | `FileKind`、`canPreview` |
-| `tool/preview_main.dart` | 无 NAS 的设计预览入口 | `_DemoController` |
-
-## 4. 关键实现约定
-
-### 4.1 路径
-
-- 共享内路径统一用**正斜杠**，根目录是空字符串 `''`；不要混入反斜杠。
-- 拼接/取父级/取文件名一律用 `util/format.dart` 的 `joinRemote` / `parentOf` / `baseNameOf`，不要手写字符串切片。
-- 本地路径用 `package:path` 处理。
-
-### 4.2 会话与自动连接
-
-- 全应用只有一个 `SmbService`（单个 `Smb2Pool`），同一时刻只连一个共享；不要引入多会话并存。
-- `BrowserController.init()` 在 `runApp` 之前读取连接记录；`ConnectPage` 首帧后调用 `autoConnect()`。
-- `BrowserController.disconnect()` 会置 `suppressAutoConnect = true`；返回连接页时 `_tryAutoConnect` 必须尊重该标记，否则会出现「断开即重连」的 bug。
-- 除 `connect` / `refresh` / 传输外，不要新增常驻轮询或后台定时任务。
-
-### 4.3 错误与进度
-
-- 底层异常必须在 `SmbService` / `BrowserController` 层转成中文 `SmbFailure`；UI 不直接展示 `Smb2Exception`。
-- 连接页错误显示为表单内 `_ErrorBanner`；浏览页错误通过 `BrowserController.error` 由 `_syncErrors` 弹出 snackbar 后 `clearError()`。新增错误路径时保持这个模型，避免重复弹窗。
-- **有可见等待的操作必须有反馈**：连接、上传、下载、递归下载、准备打开文件。进度来自真实 `onProgress`，禁止假进度。
-- 瞬时操作（进目录、返回上级、点面包屑、刷新列表）不要加全屏 loading 或遮罩；顶部 1.5px 进度线是唯一允许的轻量反馈。
-- 取消传输用 `Smb2CancelToken`；取消不应显示成错误。catch 中检查 `token.isCancelled`。
-
-### 4.4 存储与安全
-
-- 连接记录只用 `ConnectionStore`（`flutter_secure_storage`），**不得**改成明文 JSON / SharedPreferences。
-- 不得把密码写入日志、错误提示、埋点或提交到仓库。
-- 下载目录为 `getExternalStorageDirectory()/Downloads`；重名自动加 `(1)`。不要把下载改到需要存储权限的公共目录，除非同时实现 MediaStore / SAF。
-- 预览上限：图片 30 MB、文本 2 MB（`BrowserController.loadPreview`）。超出时提示先下载，不要静默截断。
-
-### 4.5 Android 构建约束
-
-- `minSdk = 24`：`dart_smb2` 自带的 Android 原生库按 API 24 编译，**不能降低**。
-- 主 Manifest 必须保留 `<uses-permission android:name="android.permission.INTERNET"/>`。
-- `android/gradle.properties` 中的 `kotlin.incremental=false` 是为了绕过本机杀毒软件锁定 Kotlin 增量缓存导致的构建失败，**不要删除**；CI 上保留也无副作用。
-- 启动主题已改为深色（`LaunchTheme` / `NormalTheme` + `@color/samba_bg`），避免白屏闪烁。
-- 应用图标由 `flutter_launcher_icons` 从 `assets/app_icon/icon.png` 生成；改图标后运行 `dart run flutter_launcher_icons`，不要手改 mipmap。
-- 发布包目前使用调试签名（Flutter 模板默认），这是已知限制，不要声称已具备上架签名。
-
-## 5. 设计系统（修改 UI 前必读）
-
-- 调色板在 `AppColors`：背景 `#080B10`，表面 `#121A24`，主强调琥珀 `#F2B65A`，辅助青 `#59D2C4`；危险色 `#F0786F`。
-- 字体：正文跟随系统；技术信息（尺寸、时间、容量、路径）用 `AppText.mono`（monospace + 字距）。不要引入在线字体或第二种正文字体。
-- 图标：Material Rounded；文件类型颜色统一由 `tintFor` 决定，不要在页面里另起一套。
-- 间距节奏以 4 的倍数为主；页面横向主 padding 为 22（连接页）/ 14（浏览页）。
-- 动效克制：页面淡入、选中过渡、脉冲状态点、骨架；不要加夸张的弹簧或长动画。
-- 所有文案中文；术语统一：服务器、共享、用户名、密码、上传、下载、重命名、删除、根目录、容量。
-
-## 6. 开发与验证命令
+## 3. 构建与验证命令
 
 ```bash
 flutter pub get
-flutter analyze          # 目标：0 error；info 允许，但不得新增（见下）
-flutter test             # 必须全绿
-flutter build apk --release --split-per-abi
+flutter analyze --no-fatal-infos --no-fatal-warnings   # CI 同款，必须 0 error
+flutter test                                           # 必须全绿
+flutter build apk --release --split-per-abi            # arm64 / armv7 / x86_64
+flutter run -t tool/preview_main.dart                  # 无 NAS 看界面
 ```
 
-- 本机 `flutter analyze` 会因以下两类 info 以退出码 1 结束，这是**已知且可接受**的：
-  1. `package:flutter/material.dart` 的弃用提示（当前工具链要求 `material_ui`，但项目暂不迁移）；
-  2. `unnecessary_underscores` / `use_null_aware_elements` 风格提示。
-  修复其他任何 error / warning 后再交付。
-- 模拟器构建用 `--target-platform android-x64`；真机安装用 `arm64-v8a`。
-- 没有真机时可用设计预览：`flutter run -t tool/preview_main.dart`。
-- 不要提交 `build/`、`.dart_tool/`、APK 或本地截图；`docs/screenshots/` 是文档资源，可以提交。
+- 模拟器构建加 `--target-platform android-x64`；真机用 `arm64-v8a`。
+- 本机 `flutter analyze` 会因两类**已知 infos** 以退出码 1 结束：`material.dart` 弃用提示、`unnecessary_underscores` / `use_null_aware_elements`。修复其他任何 error / warning 才算完成。
+- 首次构建时 `dart_smb2` 钩子会联网下载 Android 原生库；网络受限时配置 `hooks.user_defines` 指向本地 `.so`。
+- CI 会执行上面同款 analyze / test / build；改命令必须同步本文件、README 和 workflow。
 
-## 7. 分支、CI 与发布
+## 4. 架构与实现约束
+
+- 依赖方向：`ui → state/browser_controller → data/* → util/*`。`data`、`util` 禁止反向引用 UI。
+- 全应用只有一个 `SmbService`（单个 `Smb2Pool`），同一时刻只连一个共享；禁止多会话并存。
+- 共享路径统一用**正斜杠**，根目录为 `''`；拼接/取父级/取文件名只用 `joinRemote` / `parentOf` / `baseNameOf`，不要手写切片。
+- 启动自动连接：`BrowserController.init()` 在 `runApp` 前读记录 → `ConnectPage` 首帧后 `autoConnect()`。用户主动断开后 `disconnect()` 会置 `suppressAutoConnect`，返回连接页**不得**立刻重连。
+- 错误必须由 `SmbService` / `BrowserController` 转成中文 `SmbFailure`，UI 不展示原始 `Smb2Exception`。
+- 错误展示：连接页用表单内 `_ErrorBanner`；浏览页由 `_syncErrors` 弹 snackbar 后 `clearError()`。新增错误路径必须沿用，避免重复弹窗。
+- 有等待的操作必须有真实进度（连接、上传、下载、递归下载、准备打开）；进度来自 `onProgress`，禁止假进度。
+- 瞬时操作（进目录、返回上级、点面包屑、刷新）不加全屏 loading 或遮罩，只允许顶部 1.5px 进度线。
+- 取消传输使用 `Smb2CancelToken`；取消不是错误，catch 中先判 `token.isCancelled`。
+- 连接记录只能走 `ConnectionStore`（Keystore）；密码不得落日志、错误提示或提交。
+- 下载目录为 `getExternalStorageDirectory()/Downloads`，重名自动加 `(1)`；不要改到需要存储权限的公共目录。
+- 预览上限：图片 30 MB、文本 2 MB；超出时提示先下载。
+- 用户可见文案统一中文；代码注释保持英文（与现有代码一致）。
+
+## 5. 编码风格与命名
+
+- 遵循 `flutter_lints`；能用 `const` 就用 `const`。
+- 文件 snake_case；类/枚举 PascalCase；私有 Widget 用 `_Xxx`；方法/变量 camelCase。
+- 导入顺序：`dart:` → `package:flutter/*` → 其他 package → 相对路径。
+- UI 颜色、字体、圆角、按钮主题只能取自 `AppColors` / `AppText` / `buildAppTheme()`；业务代码不写死十六进制颜色。
+- 异步代码：`await` 后使用 `BuildContext` 前必须判断 `mounted`；`TextEditingController` / `AnimationController` / `ScrollController` 必须 dispose。
+- 异常：不得空 catch 吞错；唯一允许静默的是连接关闭 / Socket 释放，并需注释说明。
+- 测试：纯函数（`util/`）优先单测；控制器逻辑难测时至少覆盖格式化、路径、排序等无插件依赖部分。
+
+**提交规范**（新提交开始执行）
+
+- 格式：`type(scope): 中文摘要`，如 `fix(smb): 修复二级目录面包屑跳转`。
+- 类型：`feat` / `fix` / `docs` / `style` / `refactor` / `test` / `chore` / `ci`。
+- 一个提交只做一件事；不提交 APK、`build/`、`.dart_tool/`、本地截图或凭据。
+
+## 6. Never 规则（可判定）
+
+- Never 修改 `build/`、`.dart_tool/`、`android/.gradle/`、生成的 mipmap。
+- Never 降低 `minSdk`（必须保持 24），Never 删除 `INTERNET` 权限。
+- Never 删除 `android/gradle.properties` 中的 `kotlin.incremental=false`（本机杀毒锁缓存会导致插件编译失败）。
+- Never 绕开 `SmbService` 直接持有或新建 `Smb2Pool`。
+- Never 把共享路径改成反斜杠或手写字符串切片。
+- Never 让“主动断开”触发自动重连。
+- Never 把密码明文落盘、写日志、写测试夹具或提交到仓库。
+- Never 在 UI 直接捕获并展示 `Smb2Exception`。
+- Never 为瞬时操作加全屏 loading / 遮罩。
+- Never 引入新的状态管理框架、HTTP 客户端或第二套 SMB 实现。
+- Never 在业务代码硬编码颜色；Never 引入在线字体或第二种正文字体。
+- Never 在 `await` 之后不判 `mounted` 就使用 `context`。
+- Never 在未实现前把规划功能写进 README / 回复 / 注释。
+- Never 修改 `.github/workflows/`、依赖或原生配置后不更新 README / 本文件。
+- Never 使用 `git stash` 或切换分支（多 Agent 并发安全）。
+
+## 7. Git、CI 与发布
 
 - 分支：`dev`（默认开发）、`test`（验收）、`release`（稳定线）。
-- CI：`.github/workflows/android-release.yml`
-  - 任意分支 push / PR / 手动触发：`pub get` → `analyze`（不因 info 失败）→ `test` → 构建三种 ABI APK → 上传 Artifacts（30 天）。
-  - 推送 `v*` 标签：额外创建 GitHub Release，附三个 APK。
-- 发布步骤：
+- CI（[workflow](.github/workflows/android-release.yml)）：
+  - push / PR / 手动：`pub get` → analyze → test → 构建三种 ABI → 上传 Artifacts（30 天）。
+  - 推送 `v*` 标签：创建 GitHub Release，附三个 APK。
+- 发布：先改 `pubspec.yaml` 的 `version` 并推送，再打标签：
 
 ```bash
-# 1. 同步版本号（pubspec.yaml 的 version）
-# 2. 提交并推送
-git push origin dev
-# 3. 打标签并推送
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-- 标签必须小写 `v` 开头；必须与 `pubspec.yaml` 的版本语义一致。
+- Release 包当前为**调试签名**，可安装但不可上架；不要声称已具备正式签名。
+- 多 Agent：只提交自己改的文件；改依赖、CI、原生配置前先与用户确认；不切换分支、不 stash。
 
-## 8. 红线（禁止事项）
+## 8. 改哪里（常见任务索引）
 
-- 禁止把项目改成跨平台兼容层，或加入 Windows/桌面/Web 专属代码。
-- 禁止引入 Riverpod / Bloc / GetX / Provider 等状态框架；继续用 `ChangeNotifier`。
-- 禁止绕开 `dart_smb2` 改用其他 SMB 实现、系统文件选择器的 SAF 路径或第三方文件管理器。
-- 禁止降低 `minSdk`、删除网络权限、关闭 `kotlin.incremental=false`。
-- 禁止把密码明文落盘或打日志。
-- 禁止为瞬时操作加 loading 遮罩。
-- 禁止在未实现前把规划功能写进 README / 回复。
-- 禁止提交真实 NAS 地址、账号、密码、个人截图（`docs/screenshots` 使用模拟数据）。
-- 禁止无说明地升级 `dart_smb2` 主版本或改动 SMB 原生库来源。
+| 任务 | 入口 |
+| --- | --- |
+| 新增文件类型 / 图标颜色 | `lib/util/file_kind.dart` |
+| 改主题 / 配色 / 字体 | `lib/theme/app_theme.dart` + `DESIGN.md` |
+| 新增 SMB 操作 | `lib/data/smb_service.dart` → `browser_controller.dart` → UI |
+| 改自动连接 / 连接记录 | `browser_controller.dart` + `connect_page.dart` |
+| 改文件列表 / 多选 / 弹窗 | `browser_page.dart` + `ui/widgets/file_views.dart` |
+| 改下载 / 上传 / 进度 | `browser_controller.dart` + `smb_service.dart` |
+| 改 CI / 发版 | `.github/workflows/android-release.yml` + README + 本文件 |
 
-## 9. 改动交付格式
+## 9. 已知限制（不要假装已支持）
 
-每次改动结束，说明四件事：
+- 下载未接入系统「另存为」/ MediaStore，文件在应用专属 `Downloads`。
+- 预览仅图片与常见文本；视频、Office、压缩包交给系统应用。
+- 无断点续传、无后台传输、无缩略图、无 iOS / 桌面端。
+- 无真机端到端测试；SMB 链路与 PC 版共用 `dart_smb2 0.5.0`。
+- 部分网络屏蔽 445 端口，属环境问题。
 
-1. **改了什么**：文件与行为。
-2. **为什么改**：对应的产品原则或问题。
-3. **影响范围**：连接、浏览、传输、UI、构建配置是否受影响。
-4. **验证结果**：`flutter analyze` / `flutter test` / APK 构建结论；未验证的部分要明确写出。
+## 10. AI 快速指令
 
-如果改动涉及新的依赖或原生配置，额外说明用途、体积影响和回滚方式。
+| 指令 | 期望动作 |
+| --- | --- |
+| `分析项目规范` | 扫描 `lib/`，对比本文件与 DESIGN.md，只报告偏差，不改代码 |
+| `CR 本次改动` | 检查 Never 规则、`mounted`/dispose、错误与进度、设计 token，并运行 analyze + test |
+| `发布预检` | 校验 `pubspec.yaml` 版本与标签一致，跑 analyze/test/build，列出签名与产物 |
+| `补测试` | 优先覆盖 `util/` 与无插件依赖的控制器逻辑，不引入 mock 框架 |
+| `更新文档` | 结构/命令/设计变更时同步 README、AGENTS.md、DESIGN.md |
+
+## 11. 交付格式
+
+每次改动结束说明四件事：
+
+1. 改了什么（文件 + 行为）。
+2. 为什么改（对应产品原则或问题）。
+3. 影响范围（连接 / 浏览 / 传输 / UI / 构建）。
+4. 验证结果（analyze / test / APK）；未验证部分明确写出。
+
+涉及新依赖或原生配置时，补充用途、体积影响与回滚方式。

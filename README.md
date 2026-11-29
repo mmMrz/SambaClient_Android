@@ -139,4 +139,4 @@ git push origin v0.1.0
 
 ## 协作
 
-给 AI 或新协作者的开发规范、架构约束与验证要求见 [AGENTS.md](AGENTS.md)，开始改动前请先阅读。
+给 AI 或新协作者的开发规范、架构约束与验证要求见 [AGENTS.md](AGENTS.md)；视觉 token、组件规格与动效规范见 [DESIGN.md](DESIGN.md)。开始改动前请先阅读这两份文件，结构、命令或设计变更时同步更新。
